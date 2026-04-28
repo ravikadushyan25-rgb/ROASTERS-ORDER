@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Roasters - Order Management</title>
+    <!-- Dependencies -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide-react"></script>
+    <script src="https://unpkg.com/framer-motion@10.16.4/dist/framer-motion.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3e2723',
+                        secondary: '#d4a373',
+                        'bg-page': '#f8f9fa',
+                        'coffee-50': '#efebe9',
+                        'coffee-200': '#bcaaa4',
+                        'coffee-300': '#a1887f',
+                        'coffee-400': '#8d6e63',
+                        'coffee-700': '#5d4037',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Playfair Display', 'serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #f8f9fa; font-family: 'Inter', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #ccc; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+        const { motion, AnimatePresence } = FramerMotion;
+        const { 
+            Coffee, PlusCircle, ShoppingBag, History, LogOut, ChevronRight, 
+            Users, BarChart3, Trash2, ArrowLeft, Save, Plus, Package, 
+            KeyRound, LifeBuoy, CheckCircle2, Shield, Info, MapPin, 
+            FileText, Download, Filter, Share2, Search, Calendar, ChevronDown, User
+        } = LucideReact;
+
+        // --- STORAGE LOGIC ---
+        const ITEMS_KEY = 'roasters_items_v2';
+        const HISTORY_KEY = 'roasters_history_v2';
+        const ACCOUNTS_KEY = 'roasters_accounts_v1';
+
+        const DEFAULT_METADATA = {
+            items: { Coffee: [], Dessert: [], Other: [] }
+        };
+
+        const appStorage = {
+            getItems: () => {
+                const data = localStorage.getItem(ITEMS_KEY);
+                return data ? JSON.parse(data) : DEFAULT_METADATA;
+            },
+            saveItem: (category, name) => {
+                const data = appStorage.getItems();
+                if (!data.items[category].includes(name)) {
+                    data.items[category].push(name);
+                    localStorage.setItem(ITEMS_KEY, JSON.stringify(data));
+                }
+            },
+            getHistory: () => {
+                const data = localStorage.getItem(HISTORY_KEY);
+                return data ? JSON.parse(data) : [];
+            },
+            saveOrder: (order) => {
+                const history = appStorage.getHistory();
+                history.push(order);
+                localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+            },
+            getAccounts: () => {
+                const data = localStorage.getItem(ACCOUNTS_KEY);
+                return data ? JSON.parse(data) : [];
+            },
+            saveAccount: (account) => {
+                const accounts = appStorage.getAccounts();
+                if (account.role === 'fbm') {
+                    const filtered = accounts.filter(a => a.role !== 'fbm');
+                    filtered.push(account);
+                    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(filtered));
+                } else {
+                    const exists = accounts.find(a => a.name === account.name);
+                    if (!exists) {
+                        accounts.push(account);
+                        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+                    }
+                }
+            },
+            deleteAccount: (name) => {
+                const accounts = appStorage.getAccounts();
+                const updatedAcc = accounts.filter(a => a.name !== name);
+                localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(updatedAcc));
+                const history = appStorage.getHistory();
+                const updatedHist = history.filter(o => o.branch !== name);
+                localStorage.setItem(HISTORY_KEY, JSON.stringify(updatedHist));
+            },
+            deleteItem: (category, itemName) => {
+                const data = appStorage.getItems();
+                data.items[category] = data.items[category].filter(i => i !== itemName);
+                localStorage.setItem(ITEMS_KEY, JSON.stringify(data));
+            }
+        };
+
+        // --- COMPONENTS ---
+
+        function Login({ onLogin }) {
+            const [username, setUsername] = useState('');
+            const [password, setPassword] = useState('');
+            const [error, setError] = useState('');
+            const [isRecovery, setIsRecovery] = useState(false);
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                if (username === 'roasters' && password === '123') { onLogin({ name: 'Admin', role: 'admin' }); return; }
+                const accounts = appStorage.getAccounts();
+                const account = accounts.find(a => a.name === username);
+                if (account) {
+                    if (isRecovery) {
+                        if (password === '2103') { onLogin({ name: account.name, role: account.role }); return; }
+                        else { setError('Invalid recovery password'); return; }
+                    } else {
+                        if (account.password === password) { onLogin({ name: account.name, role: account.role }); return; }
+                    }
+                }
+                setError('Invalid username or password');
+            };
+
+            return (
+                <div className="bg-white rounded-3xl p-8 shadow-xl border border-slate-200">
+                    <div className="flex flex-col items-center mb-8">
+                        <div className="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center mb-4 shadow-lg"><Coffee className="text-white w-8 h-8" /></div>
+                        <h1 className="font-serif text-3xl font-bold text-primary">Roasters</h1>
+                        <p className="text-slate-500 text-sm italic">Order Management System</p>
+                    </div>
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                        <div>
+                            <label className="block text-xs font-bold uppercase tracking-widest text-slate-500 mb-1 ml-1">Username</label>
+                            <div className="relative"><User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 shadow-none" /><input type="text" value={username} onChange={e => setUsername(e.target.value)} placeholder="Username" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-10 py-3 text-sm focus:outline-none focus:ring-1 focus:ring-secondary transition-all" /></div>
+                        </div>
+                        <div>
+                            <div className="flex justify-between items-center mb-1">
+                                <label className="block text-xs font-bold uppercase tracking-widest text-slate-500 ml-1">{isRecovery ? 'Recovery' : 'Password'}</label>
+                                <button type="button" onClick={() => {setIsRecovery(!isRecovery); setError('');}} className="text-[10px] font-bold text-secondary hover:underline flex items-center gap-1"><LifeBuoy className="w-3 h-3" />{isRecovery ? 'Login' : 'Forgot?'}</button>
+                            </div>
+                            <div className="relative"><KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" /><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-10 py-3 text-sm focus:outline-none focus:ring-1 focus:ring-secondary transition-all" /></div>
+                        </div>
+                        {error && <p className="text-red-500 text-xs text-center font-medium">{error}</p>}
+                        <button type="submit" className="w-full bg-primary text-white font-bold py-4 rounded-xl shadow-lg hover:opacity-95 transform active:scale-[0.98] transition-all">Continue</button>
+                    </form>
+                </div>
+            );
+        }
+
+        function Dashboard({ setScreen, onLogout, userRole, userName }) {
+            const [accounts, setAccounts] = useState(appStorage.getAccounts());
+            const branches = accounts.filter(a => a.role === 'branch');
+
+            const deleteBranch = (branchName) => {
+                const code = prompt(`Security Check: Enter code to delete branch "${branchName}":`);
+                if (code === '987654321') {
+                    if (confirm(`Are you sure you want to permanently delete this branch and all its history?`)) {
+                        appStorage.deleteAccount(branchName);
+                        setAccounts(appStorage.getAccounts());
+                        alert(`Branch "${branchName}" removed successfully.`);
+                    }
+                } else if (code !== null) { alert('Invalid Security Code! Access Denied.'); }
+            };
+
+            const adminItems = [
+                { id: 'createOrder', label: 'New Order', icon: ShoppingBag, color: 'bg-primary' },
+                { id: 'addItem', label: 'Items Catalog', icon: PlusCircle, color: 'bg-slate-700' },
+                { id: 'history', label: 'All History', icon: History, color: 'bg-secondary' },
+                { id: 'accounts', label: 'Manage Accounts', icon: Users, color: 'bg-indigo-600' }
+            ];
+
+            const branchItems = [
+                { id: 'createOrder', label: 'New Order', icon: ShoppingBag, color: 'bg-primary' },
+                { id: 'history', label: 'My Orders', icon: History, color: 'bg-secondary' }
+            ];
+
+            const fbmItems = [
+                { id: 'history', label: 'All Orders', icon: History, color: 'bg-primary' },
+                { id: 'fbmReport', label: 'Reports (PDF)', icon: BarChart3, color: 'bg-secondary' },
+                { id: 'accounts', label: 'Branches', icon: Users, color: 'bg-indigo-600' },
+                { id: 'addItem', label: 'Inventory', icon: PlusCircle, color: 'bg-emerald-600' }
+            ];
+
+            const menu = userRole === 'fbm' ? fbmItems : userRole === 'branch' ? branchItems : adminItems;
+
+            return (
+                <div className="space-y-6">
+                    <header className="flex justify-between items-center mb-8">
+                        <div>
+                            <h1 className="font-serif text-3xl font-bold text-slate-900 leading-none">Roasters</h1>
+                            <p className="text-slate-500 text-xs mt-1">Hello, <span className="font-bold text-primary">{userName}</span></p>
+                        </div>
+                        <button onClick={onLogout} className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100 text-red-500"><LogOut className="w-5 h-5" /></button>
+                    </header>
+                    <div className="grid gap-4">
+                        {menu.map((item, i) => (
+                            <motion.button key={item.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }} onClick={() => setScreen(item.id)} className="flex items-center text-left bg-white p-5 rounded-3xl shadow-sm border border-slate-100 group">
+                                <div className={`${item.color} p-4 rounded-2xl text-white mr-5 shadow-inner`}><item.icon className="w-6 h-6" /></div>
+                                <div className="flex-1"><h3 className="font-bold text-slate-800">{item.label}</h3></div>
+                                <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-slate-500" />
+                            </motion.button>
+                        ))}
+                    </div>
+                    {userRole === 'fbm' && (
+                        <div className="mt-8">
+                            <h3 className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-4 px-2">Registered Branches ({branches.length})</h3>
+                            <div className="space-y-2">
+                                {branches.map(branch => (
+                                    <div key={branch.name} className="flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-100 shadow-sm">
+                                        <div className="flex items-center gap-3"><div className="w-8 h-8 rounded-full bg-slate-50 flex items-center justify-center text-primary font-bold text-xs">{branch.name[0].toUpperCase()}</div><p className="text-sm font-bold text-slate-800">{branch.name}</p></div>
+                                        <button onClick={(e) => { e.stopPropagation(); deleteBranch(branch.name); }} className="p-3 text-slate-200 hover:text-red-500"><Trash2 className="w-5 h-5" /></button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        function AddItem({ onBack }) {
+            const [category, setCategory] = useState('Coffee');
+            const [itemName, setItemName] = useState('');
+            const [success, setSuccess] = useState(false);
+            const [items, setItems] = useState(appStorage.getItems());
+
+            const handleSave = (e) => {
+                e.preventDefault();
+                if (itemName.trim()) {
+                    appStorage.saveItem(category, itemName.trim());
+                    setItems(appStorage.getItems());
+                    setSuccess(true); setItemName('');
+                    setTimeout(() => setSuccess(false), 2000);
+                }
+            };
+
+            const handleDelete = (name) => {
+                const code = prompt(`Security Check: Enter code to delete item "${name}":`);
+                if (code === '987654321') {
+                    if (confirm(`Remove "${name}" from ${category} catalog?`)) {
+                        appStorage.deleteItem(category, name);
+                        setItems(appStorage.getItems());
+                    }
+                } else if (code !== null) { alert('Invalid Security Code!'); }
+            };
+
+            return (
+                <div className="bg-white rounded-3xl p-6 shadow-xl border border-slate-200">
+                    <div className="flex items-center mb-6"><button onClick={onBack} className="p-2 hover:bg-slate-50 rounded-xl mr-2"><ArrowLeft className="w-5 h-5 text-slate-600" /></button><h2 className="font-serif text-2xl font-bold text-primary">Catalog</h2></div>
+                    <form onSubmit={handleSave} className="space-y-6">
+                        <div className="grid grid-cols-3 gap-2">
+                            {['Coffee', 'Dessert', 'Other'].map(cat => (
+                                <button key={cat} type="button" onClick={() => setCategory(cat)} className={`py-3 rounded-xl text-xs font-bold border ${category === cat ? 'bg-primary text-white' : 'bg-white'}`}>{cat}</button>
+                            ))}
+                        </div>
+                        <input type="text" value={itemName} onChange={e => setItemName(e.target.value)} placeholder="New Item Name" className="w-full bg-slate-50 border p-4 rounded-xl outline-none" />
+                        {success && <div className="text-emerald-500 text-xs font-bold text-center">Saved!</div>}
+                        <button type="submit" className="w-full bg-primary text-white font-bold py-4 rounded-xl">Add to {category}</button>
+                    </form>
+                    <div className="mt-8 space-y-2 max-h-60 overflow-y-auto custom-scrollbar">
+                        {items.items[category].map((item, i) => (
+                            <div key={i} className="flex justify-between items-center p-4 bg-slate-50 rounded-2xl">
+                                <span className="text-sm font-bold text-slate-700">{item}</span>
+                                <button onClick={() => handleDelete(item)} className="p-2 text-slate-300 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+
+        function CreateOrder({ onBack, userSession }) {
+            const metadata = useMemo(() => appStorage.getItems(), []);
+            const [selectedCategory, setSelectedCategory] = useState('');
+            const [selectedItemName, setSelectedItemName] = useState('');
+            const [qty, setQty] = useState('');
+            const [receipt, setReceipt] = useState([]);
+            const [person, setPerson] = useState(userSession.name === 'Admin' ? '' : userSession.name);
+            const [branch, setBranch] = useState(userSession.role === 'branch' ? userSession.name : '');
+            const [notes, setNotes] = useState('');
+            const [isExporting, setIsExporting] = useState(false);
+            const [lastSaved, setLastSaved] = useState(null);
+
+            const addItem = () => {
+                if (selectedItemName && qty) {
+                    setReceipt([...receipt, { id: Date.now(), name: selectedItemName, qty, category: selectedCategory }]);
+                    setSelectedItemName(''); setQty('');
+                }
+            };
+
+            const handleExport = () => {
+                if (!person || !branch || receipt.length === 0) { alert("Incomplete Info"); return; }
+                setIsExporting(true);
+                try {
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF();
+                    const date = new Date().toLocaleString();
+                    const oid = `ORD-${Date.now().toString().slice(-6)}`;
+                    doc.setFont("helvetica", "bold").setFontSize(18).text("ROASTERS RECEIPT", 105, 20, { align: 'center' });
+                    doc.setFontSize(10).text(`ID: ${oid} | Date: ${date}`, 105, 28, { align: 'center' });
+                    doc.text(`Branch: ${branch} | By: ${person}`, 20, 45);
+                    let y = 60;
+                    receipt.forEach((item, i) => { doc.text(`${i+1}. ${item.name}`, 20, y); doc.text(item.qty, 160, y); y += 8; });
+                    if (notes) doc.text(`Notes: ${notes}`, 20, y + 10);
+                    const order = { id: oid, person, branch, date, items: receipt, notes };
+                    appStorage.saveOrder(order);
+                    setLastSaved(order);
+                    doc.save(`Order_${oid}.pdf`);
+                } catch (e) { alert("PDF Error"); } finally { setIsExporting(false); }
+            };
+
+            const shareWA = () => {
+                const text = `*Roasters Order Summary*\nBranch: ${lastSaved.branch}\nItems:\n${lastSaved.items.map(i => `• ${i.name}: ${i.qty}`).join('\n')}`;
+                window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+            };
+
+            return (
+                <div className="bg-white rounded-3xl p-6 shadow-xl border border-slate-200">
+                    <div className="flex items-center mb-6"><button onClick={onBack} className="p-2 mr-2"><ArrowLeft className="w-5 h-5 text-slate-600" /></button><h2 className="font-serif text-2xl font-bold text-primary">New Order</h2></div>
+                    <div className="space-y-4">
+                        <select value={selectedCategory} onChange={e => setSelectedCategory(e.target.value)} className="w-full bg-slate-50 border p-3 rounded-xl outline-none text-sm">
+                            <option value="">Category</option><option value="Coffee">Coffee</option><option value="Dessert">Dessert</option><option value="Other">Other</option>
+                        </select>
+                        {selectedCategory && (
+                            <select value={selectedItemName} onChange={e => setSelectedItemName(e.target.value)} className="w-full bg-slate-50 border p-3 rounded-xl outline-none text-sm">
+                                <option value="">Select Item</option>{metadata.items[selectedCategory].map(it => (<option key={it} value={it}>{it}</option>))}
+                            </select>
+                        )}
+                        <div className="flex gap-2">
+                            <input type="text" value={qty} onChange={e => setQty(e.target.value)} placeholder="Qty" className="flex-1 bg-slate-50 border p-3 rounded-xl outline-none text-sm" />
+                            <button onClick={addItem} className="bg-primary text-white p-3 rounded-xl"><Plus className="w-5 h-5" /></button>
+                        </div>
+                        <div className="space-y-2 max-h-40 overflow-y-auto">
+                            {receipt.map(it => (
+                                <div key={it.id} className="flex justify-between bg-slate-50 p-2 px-3 rounded-xl text-sm italic">
+                                    <span>{it.name}</span><span className="font-bold">{it.qty}</span>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <input type="text" value={person} onChange={e => setPerson(e.target.value)} placeholder="Ordered by" className="bg-slate-50 border p-3 rounded-xl outline-none text-sm" />
+                            <input type="text" value={branch} onChange={e => setBranch(e.target.value)} readOnly={userSession.role === 'branch'} placeholder="Branch" className={`bg-slate-50 border p-3 rounded-xl outline-none text-sm ${userSession.role === 'branch' ? 'opacity-60' : ''}`} />
+                        </div>
+                        <textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="Notes..." className="w-full bg-slate-50 border p-3 rounded-xl h-20 outline-none text-sm" />
+                        {!lastSaved ? (
+                            <button onClick={handleExport} disabled={isExporting} className="w-full bg-primary text-white font-bold py-4 rounded-xl shadow-lg">{isExporting ? '...' : 'Finish & Download PDF'}</button>
+                        ) : (
+                            <div className="space-y-3">
+                                <button onClick={shareWA} className="w-full bg-[#25D366] text-white font-bold py-4 rounded-xl flex items-center justify-center gap-2"><Share2 className="w-5 h-5" />Share WhatsApp</button>
+                                <button onClick={onBack} className="w-full border py-3 rounded-xl font-bold">Return Home</button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        function OrderHistory({ onBack, userSession }) {
+            const history = useMemo(() => appStorage.getHistory().reverse(), []);
+            const [branchFilter, setBranchFilter] = useState('all');
+            const [selected, setSelected] = useState(null);
+            const [isPdf, setIsPdf] = useState(false);
+
+            const filtered = useMemo(() => {
+                return history.filter(o => {
+                    if (userSession.role === 'branch' && o.branch !== userSession.name) return false;
+                    if (branchFilter !== 'all' && o.branch !== branchFilter) return false;
+                    return true;
+                });
+            }, [history, branchFilter, userSession]);
+
+            const downloadPdf = () => {
+                setIsPdf(true);
+                try {
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF();
+                    doc.setFontSize(20).text("ORDER HISTORY REPORT", 105, 20, { align: 'center' });
+                    let y = 40;
+                    filtered.forEach(o => {
+                        if (y > 260) { doc.addPage(); y = 20; }
+                        doc.setFontSize(10).text(`${o.date} - ${o.branch} (By: ${o.person})`, 20, y);
+                        y += 5;
+                        const items = o.items.map(i => `${i.name} (${i.qty})`).join(', ');
+                        const split = doc.splitTextToSize(items, 160);
+                        doc.text(split, 25, y);
+                        y += (split.length * 5) + 5;
+                    });
+                    doc.save("History.pdf");
+                } catch(e) { alert("PDF Error"); } finally { setIsPdf(false); }
+            };
+
+            return (
+                <div className="bg-white rounded-3xl p-6 shadow-xl border border-slate-200">
+                    <div className="flex items-center justify-between mb-6">
+                        <div className="flex items-center"><button onClick={onBack} className="p-2"><ArrowLeft className="w-5 h-5" /></button><h2 className="font-serif text-2xl font-bold">History</h2></div>
+                        {userSession.role === 'fbm' && (
+                            <button onClick={downloadPdf} disabled={isPdf} className="bg-primary text-white px-4 py-2 rounded-xl text-xs font-bold uppercase">{isPdf ? '...' : 'PDF'}</button>
+                        )}
+                    </div>
+                    <div className="space-y-4">
+                        {filtered.map(o => (
+                            <div key={o.id} onClick={() => setSelected(selected === o.id ? null : o.id)} className="border p-4 rounded-2xl cursor-pointer">
+                                <div className="flex justify-between items-center"><p className="font-bold text-sm">{o.branch}</p><p className="text-[10px] text-slate-400 font-bold">{o.date.split(',')[0]}</p></div>
+                                <div className="text-[11px] text-slate-500 mt-1">Ordered by: {o.person}</div>
+                                {selected === o.id && (
+                                    <div className="mt-4 pt-4 border-t space-y-2">
+                                        {o.items.map((i, idx) => (<div key={idx} className="flex justify-between text-xs font-medium"><span>{i.name}</span><span>{i.qty}</span></div>))}
+                                        {o.notes && <div className="italic text-xs text-slate-400 mt-2">"{o.notes}"</div>}
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+
+        function AccountManagement({ onBack }) {
+            const [role, setRole] = useState('branch');
+            const [name, setName] = useState('');
+            const [password, setPassword] = useState('');
+            const [accounts, setAccounts] = useState(appStorage.getAccounts());
+
+            const handleSave = (e) => {
+                e.preventDefault();
+                if (name && password) {
+                    appStorage.saveAccount({ name, password, role });
+                    setName(''); setPassword('');
+                    setAccounts(appStorage.getAccounts());
+                }
+            };
+
+            const del = (accName) => {
+                if (prompt('Security Code:') === '987654321') {
+                    if (confirm('Permanently delete account and associated data?')) {
+                        appStorage.deleteAccount(accName);
+                        setAccounts(appStorage.getAccounts());
+                    }
+                } else if (name !== null) { alert('Invalid Code'); }
+            }
+
+            return (
+                <div className="bg-white rounded-3xl p-6 shadow-xl border">
+                    <div className="flex items-center mb-6"><button onClick={onBack} className="p-2"><ArrowLeft className="w-5 h-5" /></button><h2 className="font-serif text-2xl font-bold">Accounts</h2></div>
+                    <form onSubmit={handleSave} className="space-y-4">
+                        <select value={role} onChange={e => setRole(e.target.value)} className="w-full p-4 bg-slate-50 rounded-xl outline-none border">
+                            <option value="branch">Branch</option><option value="fbm">FBM</option>
+                        </select>
+                        <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Username" className="w-full p-4 bg-slate-50 rounded-xl outline-none border" />
+                        <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" className="w-full p-4 bg-slate-50 rounded-xl outline-none border" />
+                        <button type="submit" className="w-full bg-primary text-white font-bold py-4 rounded-xl">Create Account</button>
+                    </form>
+                    <div className="mt-8 space-y-2">
+                        {accounts.map(a => (
+                            <div key={a.name} className="flex justify-between items-center p-4 bg-slate-50 rounded-2xl">
+                                <div><p className="font-bold text-sm">{a.name}</p><p className="text-[10px] text-slate-400 font-bold uppercase">{a.role}</p></div>
+                                <button onClick={() => del(a.name)} className="text-slate-300 hover:text-red-500"><Trash2 className="w-5 h-5" /></button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+
+        const FBMReport = ({ onBack }) => {
+            const branches = appStorage.getAccounts().filter(a => a.role === 'branch');
+            const run = (target) => {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                const history = appStorage.getHistory();
+                const filtered = target ? history.filter(o => o.branch === target) : history;
+                doc.setFontSize(18).text(target ? `REPORT: ${target}` : "GLOBAL REPORT", 105, 20, { align: 'center' });
+                let y = 40;
+                filtered.forEach(o => {
+                    doc.setFontSize(10).text(`${o.date} - ${o.branch}`, 20, y); y += 6;
+                    o.items.forEach(i => { doc.text(`• ${i.name}: ${i.qty}`, 25, y); y += 5; });
+                    y += 5; if (y > 270) { doc.addPage(); y = 20; }
+                });
+                doc.save("Report.pdf");
+            };
+            return (
+                <div className="bg-white rounded-3xl p-6 shadow-xl border">
+                    <div className="flex items-center mb-6"><button onClick={onBack} className="p-2"><ArrowLeft className="w-5 h-5" /></button><h2 className="font-serif text-2xl font-bold">Reports</h2></div>
+                    <button onClick={() => run(null)} className="w-full bg-primary text-white font-bold py-6 rounded-3xl mb-4">Export All Branches (PDF)</button>
+                    <div className="space-y-2">
+                        {branches.map(b => (
+                        <div key={b.name} className="flex justify-between items-center p-4 bg-slate-50 rounded-xl">
+                            <span className="font-bold">{b.name}</span>
+                            <button onClick={() => run(b.name)} className="p-2 bg-white rounded-lg shadow-sm"><Download className="w-4 h-4" /></button>
+                        </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+
+        // --- MAIN APP ---
+        function App() {
+            const [screen, setScreen] = useState('login');
+            const [user, setUser] = useState(null);
+
+            useEffect(() => {
+                const s = localStorage.getItem('roasters_session');
+                if (s) { setUser(JSON.parse(s)); setScreen('dashboard'); }
+            }, []);
+
+            const login = (u) => { setUser(u); localStorage.setItem('roasters_session', JSON.stringify(u)); setScreen('dashboard'); };
+            const logout = () => { setUser(null); localStorage.removeItem('roasters_session'); setScreen('login'); };
+
+            return (
+                <div className="w-full max-w-md mx-auto px-4">
+                    <AnimatePresence mode="wait">
+                        {screen === 'login' && <Login onLogin={login} />}
+                        {user && (
+                            <React.Fragment>
+                                {screen === 'dashboard' && <Dashboard setScreen={setScreen} onLogout={logout} userRole={user.role} userName={user.name} />}
+                                {screen === 'addItem' && <AddItem onBack={() => setScreen('dashboard')} />}
+                                {screen === 'createOrder' && <CreateOrder onBack={() => setScreen('dashboard')} userSession={user} />}
+                                {screen === 'history' && <OrderHistory onBack={() => setScreen('dashboard')} userSession={user} />}
+                                {screen === 'accounts' && <AccountManagement onBack={() => setScreen('dashboard')} />}
+                                {screen === 'fbmReport' && <FBMReport onBack={() => setScreen('dashboard')} />}
+                            </React.Fragment>
+                        )}
+                    </AnimatePresence>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
